@@ -28,6 +28,7 @@ jobs:
   release_assets:
     needs: release_please
     if: needs.release_please.outputs.release_created == 'true'
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
