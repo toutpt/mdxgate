@@ -11,12 +11,14 @@ finds, with ESLint-style output that CI systems can annotate.
 
 ```mermaid
 flowchart LR
-    A[mdxgate] --> B{md checks}
-    A --> C{mermaid checks}
-    B --> D[broken relative links]
-    B --> E[box-art diagrams]
-    C --> F[missing diagram type]
-    C --> G[unbalanced brackets]
+    A[paths, directories, stdin] --> B{content sniffed}
+    B -->|Markdown| C[link, box-art, mermaid block checks]
+    B -->|raw diagram| D[mermaid lint]
+    C --> E[stylish, json, or unix report]
+    D --> E
+    E --> F{errors or too many warnings?}
+    F -->|no| G[exit 0]
+    F -->|yes| H[exit 1]
 ```
 
 ## What it checks
