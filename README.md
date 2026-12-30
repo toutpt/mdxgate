@@ -49,11 +49,30 @@ cargo install --git https://github.com/toutpt/mdxgate
 mdxgate                 # check the current directory
 mdxgate .               # same, explicitly
 mdxgate README.md docs  # check specific files and directories
-mdxgate -               # read from stdin, content is sniffed
+mdxgate --stdin         # read from stdin, content is sniffed
 ```
 
 Directories are searched recursively for `.md` and `.mmd` files, skipping
 hidden files and directories.
+
+### Options
+
+The option names follow ESLint where the semantics overlap:
+
+| Option | Meaning |
+| --- | --- |
+| `--format <fmt>`, `-f <fmt>` | output format: `stylish` (default), `json`, `unix` |
+| `--output-file <path>`, `-o <path>` | write the report to a file instead of stdout |
+| `--quiet` | report errors only |
+| `--stdin` | read from stdin (`-` is an alias) |
+| `--stdin-filename <path>` | name the stdin input, used for display and resolving relative links |
+| `--ignore-pattern <glob>` | skip files matching the glob (repeatable); `*` and `?` match within a segment, `**` across segments |
+| `--max-warnings <N>` | exit 1 when warnings exceed N (default: no limit) |
+| `--report` | print findings but always exit 0 |
+
+Ignore patterns are matched against the path as given and relative to the
+current directory, so prefer `**/name` forms when invoking with absolute
+paths.
 
 ## Output
 
@@ -67,6 +86,31 @@ README.md
 
 2 problem(s) (1 error(s), 1 warning(s))
 ```
+
+`--format json` emits an ESLint-shaped array of per-file results,
+including clean files, with severity 2 for errors and 1 for warnings:
+
+```json
+[
+  {
+    "filePath": "README.md",
+    "messages": [
+      {
+        "ruleId": "md/broken-link",
+        "severity": 2,
+        "message": "broken link: ./missing.md",
+        "line": 12,
+        "column": 5
+      }
+    ],
+    "errorCount": 1,
+    "warningCount": 0
+  }
+]
+```
+
+`--format unix` emits one grep-friendly line per finding:
+`path:line:column: message [Error/rule]`.
 
 ## Exit codes
 

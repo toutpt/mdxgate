@@ -2,18 +2,24 @@
 
 ## Inputs
 
-`mdxgate [PATH]...` checks each path:
+`mdxgate [OPTIONS] [PATH]...` checks each path:
 
 - A directory is searched recursively for `.md` and `.mmd` files. Hidden
   files and directories (names starting with a dot) are skipped. Results
   are sorted so output is deterministic.
 - A `.md` file gets link, box-art, and mermaid block checks.
 - A `.mmd` file is linted as a raw mermaid diagram.
-- `-` reads stdin and sniffs the content: input with a mermaid code fence
-  is treated as Markdown, input starting with a known diagram declaration
-  or containing an arrow is treated as a raw diagram, anything else is
-  treated as Markdown.
-- With no path, the current directory is checked.
+- `--stdin` (alias `-`) reads stdin and sniffs the content: input with a
+  mermaid code fence is treated as Markdown, input starting with a known
+  diagram declaration or containing an arrow is treated as a raw diagram,
+  anything else is treated as Markdown. `--stdin-filename <path>` names
+  the input, which sets the displayed path and the base directory used to
+  resolve relative links.
+- With no path and no `--stdin`, the current directory is checked.
+- `--ignore-pattern <glob>` skips matching files (repeatable). `*` and
+  `?` match within a path segment, `**` matches across segments. Patterns
+  are matched against the path as given and relative to the current
+  directory.
 
 Content inside fenced code blocks and inline code spans is never flagged,
 so examples are safe to document.
@@ -100,6 +106,22 @@ last unclosed opener.
 ### mermaid/empty-diagram (warning)
 
 A block with no content reports an empty diagram warning.
+
+## Output formats
+
+`--format <fmt>` (alias `-f`) selects the report format:
+
+- `stylish` (default): findings grouped by file, as shown above.
+- `json`: an ESLint-shaped array of per-file results, including clean
+  files, with `filePath`, `messages` (`ruleId`, `severity`, `message`,
+  `line`, `column`), `errorCount`, and `warningCount`. Severity is 2 for
+  errors and 1 for warnings, following the ESLint convention.
+- `unix`: one line per finding, `path:line:column: message [Error/rule]`,
+  grep-friendly.
+
+`--output-file <path>` (alias `-o`) writes the report to a file instead
+of stdout. `--quiet` reports errors only: warnings are removed from the
+output, the counts, and the exit code computation.
 
 ## Output format
 
