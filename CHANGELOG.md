@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/toutpt/mdxgate/compare/v0.2.0...v0.2.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ci:** scope publish_crates_io job to the release environment ([#10](https://github.com/toutpt/mdxgate/issues/10)) ([9adfd31](https://github.com/toutpt/mdxgate/commit/9adfd3156a2061ce4e886a8229dd11cb5bd1f914))
+
 ## [0.2.0](https://github.com/toutpt/mdxgate/compare/v0.1.0...v0.2.0) (2026-12-30)
 
 
