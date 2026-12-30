@@ -40,231 +40,236 @@ fn mdxgate() -> Command {
     Command::new(env!("CARGO_BIN_EXE_mdxgate"))
 }
 
-#[test]
-fn md_check_passes_on_clean_file() {
-    let dir = TempDir::new();
-    dir.write("guide.md", "# Guide\n");
-    let readme = dir.write("readme.md", "# Readme\n\nsee [guide](./guide.md)\n");
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(&readme)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("no problems"), "stderr: {stderr}");
-}
-
-#[test]
-fn md_check_reports_broken_link_with_line_number() {
-    let dir = TempDir::new();
-    let readme = dir.write("readme.md", "# Readme\n\nsee [guide](./missing.md)\n");
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(&readme)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("line 3: broken link: ./missing.md"),
-        "stdout: {stdout}"
-    );
-}
-
-#[test]
-fn md_check_reports_box_art() {
-    let dir = TempDir::new();
-    let readme = dir.write("readme.md", "# Readme\n\n+---+---+\n| a | b |\n+---+---+\n");
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(&readme)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("box-art diagram"), "stdout: {stdout}");
-}
-
-#[test]
-fn md_check_skips_fenced_code_blocks() {
-    let dir = TempDir::new();
-    let readme = dir.write(
-        "readme.md",
-        "# Readme\n\n```md\n[broken](./missing.md)\n+---+\n```\n",
-    );
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(&readme)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-}
-
-#[test]
-fn md_check_skips_external_anchor_and_absolute_targets() {
-    let dir = TempDir::new();
-    let readme = dir.write(
-        "readme.md",
-        "# Readme\n\n[web](https://example.com) [mail](mailto:a@example.com) [anchor](#top) [abs](/x.md)\n",
-    );
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(&readme)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-}
-
-#[test]
-fn md_check_recurses_directories() {
-    let dir = TempDir::new();
-    dir.write("docs/guide.md", "# Guide\n\n[broken](./nope.md)\n");
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(dir.path())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("guide.md: line 3: broken link: ./nope.md"),
-        "stdout: {stdout}"
-    );
-}
-
-#[test]
-fn md_check_skips_hidden_directories() {
-    let dir = TempDir::new();
-    dir.write(".hidden/bad.md", "# Bad\n\n[broken](./nope.md)\n");
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(dir.path())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-}
-
-#[test]
-fn md_check_fails_on_missing_path() {
-    let dir = TempDir::new();
-    let output = mdxgate()
-        .args(["md", "check"])
-        .arg(dir.path().join("nope"))
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
-}
-
-#[test]
-fn md_check_requires_a_path() {
-    let output = mdxgate().args(["md", "check"]).output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
-}
-
-#[test]
-fn mermaid_validate_accepts_valid_diagram() {
-    let dir = TempDir::new();
-    let doc = dir.write(
-        "doc.md",
-        "# Doc\n\n```mermaid\nflowchart TD\n  A --> B\n```\n",
-    );
-    let output = mdxgate()
-        .args(["mermaid", "validate"])
-        .arg(&doc)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("No issues found"), "stdout: {stdout}");
-}
-
-#[test]
-fn mermaid_validate_warns_on_missing_diagram_type() {
-    let dir = TempDir::new();
-    let doc = dir.write("doc.md", "# Doc\n\n```mermaid\nA --> B\n```\n");
-    let output = mdxgate()
-        .args(["mermaid", "validate"])
-        .arg(&doc)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("WARNING line 4: missing diagram type"),
-        "stdout: {stdout}"
-    );
-
-    let strict = mdxgate()
-        .args(["mermaid", "validate", "--strict"])
-        .arg(&doc)
-        .output()
-        .unwrap();
-    assert_eq!(strict.status.code(), Some(1));
-}
-
-#[test]
-fn mermaid_validate_warns_on_unbalanced_brackets() {
-    let dir = TempDir::new();
-    let doc = dir.write("doc.md", "```mermaid\nflowchart TD\n  A[unclosed\n```\n");
-    let output = mdxgate()
-        .args(["mermaid", "validate"])
-        .arg(&doc)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("unbalanced brackets"), "stdout: {stdout}");
-}
-
-#[test]
-fn mermaid_validate_reads_stdin() {
+fn run_with_stdin(args: &[&str], input: &str) -> std::process::Output {
     let mut child = mdxgate()
-        .args(["mermaid", "validate"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     child
         .stdin
         .take()
         .unwrap()
-        .write_all(b"```mermaid\ngraph TD\n  A --> B\n```\n")
+        .write_all(input.as_bytes())
         .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(0));
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("in: stdin"), "stdout: {stdout}");
-    assert!(stdout.contains("No issues found"), "stdout: {stdout}");
+    child.wait_with_output().unwrap()
 }
 
 #[test]
-fn mermaid_validate_ignores_non_mermaid_blocks() {
+fn reports_broken_link_as_error_with_position() {
     let dir = TempDir::new();
-    let doc = dir.write("doc.md", "```rust\nfn f() { let x = [1]; }\n```\n");
-    let output = mdxgate()
-        .args(["mermaid", "validate"])
-        .arg(&doc)
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(0));
+    let readme = dir.write("readme.md", "# Readme\n\nsee [guide](./missing.md)\n");
+    let output = mdxgate().arg(&readme).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("No mermaid blocks found"),
+        stdout.contains("  3:5  error    broken link: ./missing.md  md/broken-link"),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("1 problem(s) (1 error(s), 0 warning(s))"),
         "stdout: {stdout}"
     );
 }
 
 #[test]
-fn unknown_command_exits_with_usage_error() {
-    let output = mdxgate().arg("nope").output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
+fn reports_box_art_as_error_with_position() {
+    let dir = TempDir::new();
+    let readme = dir.write("readme.md", "# Readme\n\n+---+---+\n| a | b |\n+---+---+\n");
+    let output = mdxgate().arg(&readme).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout
+            .contains("  3:1  error    box-art diagram: use a mermaid diagram instead  md/box-art"),
+        "stdout: {stdout}"
+    );
 }
 
 #[test]
-fn no_arguments_exits_with_usage_error() {
-    let output = mdxgate().output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
+fn mermaid_warnings_do_not_fail_by_default() {
+    let dir = TempDir::new();
+    let doc = dir.write("doc.md", "# Doc\n\n```mermaid\nA --> B\n```\n");
+    let output = mdxgate().arg(&doc).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(
+            "  4:1  warning  missing diagram type: no diagram type declaration found  mermaid/missing-diagram-type"
+        ),
+        "stdout: {stdout}"
+    );
+    assert!(
+        stdout.contains("1 problem(s) (0 error(s), 1 warning(s))"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn max_warnings_zero_fails_on_warnings() {
+    let dir = TempDir::new();
+    let doc = dir.write("doc.md", "```mermaid\nA --> B\n```\n");
+    for args in [vec!["--max-warnings", "0"], vec!["--max-warnings=0"]] {
+        let output = mdxgate().args(&args).arg(&doc).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "args: {args:?}");
+    }
+    let output = mdxgate()
+        .args(["--max-warnings", "5"])
+        .arg(&doc)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn report_prints_findings_but_never_fails() {
+    let dir = TempDir::new();
+    let readme = dir.write("readme.md", "[bad](./nope.md)\n");
+    let output = mdxgate().arg("--report").arg(&readme).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("md/broken-link"), "stdout: {stdout}");
+}
+
+#[test]
+fn clean_run_is_silent() {
+    let dir = TempDir::new();
+    dir.write("guide.md", "# Guide\n");
+    let readme = dir.write(
+        "readme.md",
+        "# Readme\n\nsee [guide](./guide.md)\n\n```mermaid\nflowchart TD\n  A --> B\n```\n",
+    );
+    let output = mdxgate().arg(&readme).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty(), "stdout was not empty");
+}
+
+#[test]
+fn default_path_is_current_directory() {
+    let dir = TempDir::new();
+    dir.write("readme.md", "[bad](./nope.md)\n");
+    let output = mdxgate().current_dir(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("readme.md\n"), "stdout: {stdout}");
+}
+
+#[test]
+fn recurses_directories_and_skips_hidden_entries() {
+    let dir = TempDir::new();
+    dir.write("docs/guide.md", "[bad](./nope.md)\n");
+    dir.write(".hidden/bad.md", "[bad](./nope.md)\n");
+    let output = mdxgate().arg(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("guide.md"), "stdout: {stdout}");
+    assert!(!stdout.contains(".hidden"), "stdout: {stdout}");
+}
+
+#[test]
+fn mmd_files_are_linted_as_raw_diagrams() {
+    let dir = TempDir::new();
+    let good = dir.write("good.mmd", "flowchart TD\n  A --> B\n");
+    let output = mdxgate().arg(&good).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+
+    let bad = dir.write("bad.mmd", "A --> B\n");
+    let output = mdxgate().arg(&bad).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("  1:1  warning  missing diagram type"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn unbalanced_brackets_report_the_offending_position() {
+    let dir = TempDir::new();
+    let doc = dir.write(
+        "doc.md",
+        "# Doc\n\n```mermaid\nflowchart TD\n  A[unclosed\n```\n",
+    );
+    let output = mdxgate().arg(&doc).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(
+            "  5:4  warning  unbalanced brackets in diagram  mermaid/unbalanced-brackets"
+        ),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn findings_are_grouped_by_file_and_sorted() {
+    let dir = TempDir::new();
+    let a = dir.write("a.md", "[bad](./nope.md)\n");
+    let b = dir.write("b.md", "+---+\n[bad](./nope.md)\n");
+    let output = mdxgate().arg(&b).arg(&a).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let a_pos = stdout.find("a.md").unwrap();
+    let b_pos = stdout.find("b.md").unwrap();
+    assert!(a_pos < b_pos, "stdout: {stdout}");
+    assert!(
+        stdout.contains("3 problem(s) (3 error(s), 0 warning(s))"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn stdin_sniffs_markdown_with_fences() {
+    let output = run_with_stdin(&["-"], "# T\n\n```mermaid\ngraph TD\n  A --> B\n```\n");
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+
+    let output = run_with_stdin(&["-"], "# T\n\n[bad](./nope.md)\n");
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("stdin\n"), "stdout: {stdout}");
+    assert!(stdout.contains("md/broken-link"), "stdout: {stdout}");
+}
+
+#[test]
+fn stdin_sniffs_raw_diagrams() {
+    let output = run_with_stdin(&["-"], "flowchart TD\n  A[unclosed\n");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("mermaid/unbalanced-brackets"),
+        "stdout: {stdout}"
+    );
+
+    let output = run_with_stdin(&["-"], "A --> B\n");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("mermaid/missing-diagram-type"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn missing_path_fails() {
+    let dir = TempDir::new();
+    let output = mdxgate().arg(dir.path().join("nope")).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn usage_errors_exit_with_code_2() {
+    for args in [
+        vec!["--nope"],
+        vec!["--max-warnings"],
+        vec!["--max-warnings", "abc"],
+        vec!["--max-warnings=abc"],
+    ] {
+        let output = mdxgate().args(&args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+    }
 }
 
 #[test]
