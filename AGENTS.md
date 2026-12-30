@@ -20,3 +20,9 @@ Rules for everyone (humans and agents) working in this repository:
   `BREAKING CHANGE:` footer. Commit messages drive version bumps and the
   changelog: `feat` means a user-visible feature, `fix` a user-visible bug
   fix, anything else must not bump the version.
+- **Pin GitHub Actions to full commit SHAs.** Every `uses:` step in workflow
+  files must reference a full-length commit SHA, with the version kept in a
+  trailing comment (e.g.
+  `uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0`).
+  Never use branch or tag refs like `@v4` or `@stable`. Update the SHA
+  deliberately, as its own commit, when upgrading an action.
