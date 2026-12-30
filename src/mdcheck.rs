@@ -4,32 +4,23 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A single problem found in a Markdown file.
+/// A single problem found in a Markdown source.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Problem {
     pub path: PathBuf,
     pub line: usize,
+    pub column: usize,
+    pub rule: &'static str,
     pub message: String,
 }
 
-/// Collect the Markdown files to check from the given files and directories.
-/// Directories are searched recursively for `.md` files, skipping hidden
-/// files and directories. The result is sorted and deduplicated so output
-/// is deterministic.
-pub fn collect_markdown_files(paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+/// Collect the checkable files under a directory: `.md`, `.mmd`, and
+/// `.mermaid` files (case-insensitive), searched recursively, skipping
+/// hidden files and directories. The result is sorted and deduplicated so
+/// output is deterministic.
+pub fn collect_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    for path in paths {
-        if path.is_dir() {
-            collect_from_dir(path, &mut files)?;
-        } else if path.is_file() {
-            files.push(path.clone());
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{} is not a file or directory", path.display()),
-            ));
-        }
-    }
+    collect_from_dir(dir, &mut files)?;
     files.sort();
     files.dedup();
     Ok(files)
@@ -44,16 +35,19 @@ fn collect_from_dir(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
         let path = entry.path();
         if path.is_dir() {
             collect_from_dir(&path, files)?;
-        } else if path.extension().is_some_and(|ext| ext == "md") {
+        } else if path.extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("md")
+                || ext.eq_ignore_ascii_case("mmd")
+                || ext.eq_ignore_ascii_case("mermaid")
+        }) {
             files.push(path);
         }
     }
     Ok(())
 }
 
-/// Check a single Markdown file and return every problem found.
-pub fn check_file(path: &Path) -> io::Result<Vec<Problem>> {
-    let text = fs::read_to_string(path)?;
+/// Check Markdown source text and return every problem found.
+pub fn check_source(path: &Path, text: &str) -> Vec<Problem> {
     let mut problems = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
     for (index, line) in text.lines().enumerate() {
@@ -68,24 +62,28 @@ pub fn check_file(path: &Path) -> io::Result<Vec<Problem>> {
             fence = Some((ch, len));
             continue;
         }
-        if is_box_art(line) {
+        if let Some(column) = box_art_column(line) {
             problems.push(Problem {
                 path: path.to_path_buf(),
                 line: line_number,
+                column,
+                rule: "md/box-art",
                 message: "box-art diagram: use a mermaid diagram instead".to_string(),
             });
         }
-        for target in extract_link_targets(line) {
+        for (target, column) in extract_link_targets(line) {
             if let Some(broken) = broken_relative_target(path, &target) {
                 problems.push(Problem {
                     path: path.to_path_buf(),
                     line: line_number,
+                    column,
+                    rule: "md/broken-link",
                     message: format!("broken link: {broken}"),
                 });
             }
         }
     }
-    Ok(problems)
+    problems
 }
 
 /// Return the fence character and length when the line opens a code fence.
@@ -107,13 +105,15 @@ fn is_closing_fence(line: &str, ch: u8, len: usize) -> bool {
     count >= len && bytes[count..].iter().all(|b| b.is_ascii_whitespace())
 }
 
-/// Detect box-art diagrams: Unicode box-drawing characters or ASCII boxes
-/// such as `+---+`.
-fn is_box_art(line: &str) -> bool {
-    line.chars().any(|c| ('\u{2500}'..='\u{257F}').contains(&c)) || has_ascii_box(line)
-}
-
-fn has_ascii_box(line: &str) -> bool {
+/// Return the column of the first box-art character when the line contains
+/// a box-art diagram: Unicode box-drawing characters or ASCII boxes such
+/// as `+---+`.
+fn box_art_column(line: &str) -> Option<usize> {
+    for (byte_index, c) in line.char_indices() {
+        if ('\u{2500}'..='\u{257F}').contains(&c) {
+            return Some(char_column(line, byte_index));
+        }
+    }
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -123,18 +123,22 @@ fn has_ascii_box(line: &str) -> bool {
                 j += 1;
             }
             if j - i >= 3 && j < bytes.len() && bytes[j] == b'+' {
-                return true;
+                return Some(char_column(line, i));
             }
         }
         i += 1;
     }
-    false
+    None
+}
+
+fn char_column(line: &str, byte_index: usize) -> usize {
+    line[..byte_index].chars().count() + 1
 }
 
 /// Extract the link targets of inline links, images, and reference
-/// definitions found on a single line. Code spans delimited by backticks
-/// are ignored.
-pub fn extract_link_targets(line: &str) -> Vec<String> {
+/// definitions found on a single line, each with the column of its opening
+/// bracket. Code spans delimited by backticks are ignored.
+pub fn extract_link_targets(line: &str) -> Vec<(String, usize)> {
     let bytes = line.as_bytes();
     let mut targets = Vec::new();
     let mut i = 0;
@@ -156,9 +160,10 @@ pub fn extract_link_targets(line: &str) -> Vec<String> {
                 }
             }
             b'[' => {
+                let column = char_column(line, i);
                 if let Some((target, next)) = parse_link(bytes, i) {
                     if let Some(target) = target {
-                        targets.push(target);
+                        targets.push((target, column));
                     }
                     i = next;
                 } else {
@@ -284,10 +289,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_inline_link_target() {
+    fn extracts_inline_link_target_with_column() {
         assert_eq!(
             extract_link_targets("see [the guide](./docs/guide.md) now"),
-            vec!["./docs/guide.md"]
+            vec![("./docs/guide.md".to_string(), 5)]
         );
     }
 
@@ -295,7 +300,7 @@ mod tests {
     fn extracts_image_target() {
         assert_eq!(
             extract_link_targets("![arch](./img/arch.png)"),
-            vec!["./img/arch.png"]
+            vec![("./img/arch.png".to_string(), 2)]
         );
     }
 
@@ -303,7 +308,7 @@ mod tests {
     fn drops_optional_link_title() {
         assert_eq!(
             extract_link_targets("[guide](./guide.md \"The Guide\")"),
-            vec!["./guide.md"]
+            vec![("./guide.md".to_string(), 1)]
         );
     }
 
@@ -311,7 +316,7 @@ mod tests {
     fn supports_angle_bracket_targets() {
         assert_eq!(
             extract_link_targets("[a](<./my file.md>)"),
-            vec!["./my file.md"]
+            vec![("./my file.md".to_string(), 1)]
         );
     }
 
@@ -319,7 +324,7 @@ mod tests {
     fn extracts_reference_definition_target() {
         assert_eq!(
             extract_link_targets("[guide]: ./docs/guide.md"),
-            vec!["./docs/guide.md"]
+            vec![("./docs/guide.md".to_string(), 1)]
         );
     }
 
@@ -334,18 +339,18 @@ mod tests {
     }
 
     #[test]
-    fn detects_ascii_box_art() {
-        assert!(is_box_art("+---+---+"));
-        assert!(is_box_art("+---+"));
-        assert!(!is_box_art("a + b = c"));
-        assert!(!is_box_art("ordinary text"));
+    fn detects_ascii_box_art_with_column() {
+        assert_eq!(box_art_column("+---+---+"), Some(1));
+        assert_eq!(box_art_column("  +---+"), Some(3));
+        assert_eq!(box_art_column("a + b = c"), None);
+        assert_eq!(box_art_column("ordinary text"), None);
     }
 
     #[test]
-    fn detects_unicode_box_art() {
-        assert!(is_box_art("┌───┐"));
-        assert!(is_box_art("│ cell │"));
-        assert!(!is_box_art("ordinary text"));
+    fn detects_unicode_box_art_with_column() {
+        assert_eq!(box_art_column("┌───┐"), Some(1));
+        assert_eq!(box_art_column("text │ cell │"), Some(6));
+        assert_eq!(box_art_column("ordinary text"), None);
     }
 
     #[test]
@@ -381,6 +386,24 @@ mod tests {
         assert_eq!(broken_relative_target(&file, "exists.md#top"), None);
         assert_eq!(broken_relative_target(&file, "exists.md?v=2"), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_source_skips_fenced_code() {
+        let path = Path::new("readme.md");
+        let text = "# T\n\n```md\n[broken](./missing.md)\n+---+\n```\n";
+        assert!(check_source(path, text).is_empty());
+    }
+
+    #[test]
+    fn check_source_reports_line_and_column() {
+        let path = Path::new("readme.md");
+        let text = "# T\n\nsee [guide](./missing.md)\n";
+        let problems = check_source(path, text);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].line, 3);
+        assert_eq!(problems[0].column, 5);
+        assert_eq!(problems[0].rule, "md/broken-link");
     }
 
     #[test]

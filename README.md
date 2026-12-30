@@ -4,25 +4,36 @@ Deterministic Markdown and Mermaid checks for CI and coding agents.
 
 mdxgate is a zero-dependency Rust CLI that gates the two things that rot
 fastest in documentation: links that point nowhere and diagrams that never
-render. Every check is a single command with a stable exit code, so it drops
-into CI, pre-commit hooks, or an agent review loop.
+render. Point it at a path and it checks every Markdown and Mermaid file it
+finds, with ESLint-style output that CI systems can annotate.
 
 ```mermaid
 flowchart LR
-    A[mdxgate] --> B{md check}
-    A --> C{mermaid validate}
+    A[mdxgate] --> B{md checks}
+    A --> C{mermaid checks}
     B --> D[broken relative links]
     B --> E[box-art diagrams]
     C --> F[missing diagram type]
     C --> G[unbalanced brackets]
 ```
 
-## Checks
+## What it checks
 
-| Command | What it catches |
+| Input | Checks |
 | --- | --- |
-| `mdxgate md check <PATH>...` | broken relative links, box-art diagrams |
-| `mdxgate mermaid validate [FILE]` | missing diagram types, unbalanced brackets, empty blocks |
+| `.md` file | broken relative links, box-art diagrams, mermaid block lint |
+| `.mmd` / `.mermaid` file | raw mermaid lint (extensions case-insensitive) |
+| stdin (`-`) | content sniffed: Markdown or raw diagram |
+
+Rules and severities:
+
+| Rule | Severity | Meaning |
+| --- | --- | --- |
+| `md/broken-link` | error | relative link target does not exist |
+| `md/box-art` | error | ASCII or Unicode box-art diagram |
+| `mermaid/missing-diagram-type` | warning | no diagram type declaration |
+| `mermaid/unbalanced-brackets` | warning | unbalanced brackets in a diagram |
+| `mermaid/empty-diagram` | warning | mermaid block with no content |
 
 See [docs/checks.md](docs/checks.md) for the full rule reference.
 
@@ -34,40 +45,94 @@ cargo install --git https://github.com/toutpt/mdxgate
 
 ## Usage
 
-Check a single file, or a whole directory tree (hidden files and
-directories are skipped):
-
 ```sh
-mdxgate md check README.md
-mdxgate md check .
+mdxgate                 # check the current directory
+mdxgate .               # same, explicitly
+mdxgate README.md docs  # check specific files and directories
+mdxgate --stdin         # read from stdin, content is sniffed
 ```
 
-Validate the mermaid blocks of a Markdown file, a standalone diagram
-file (`.mmd` or `.mermaid`, linted as raw diagram text), or stdin.
-Stdin is treated as Markdown when it contains code fences, and as raw
-diagram text otherwise:
+Directories are searched recursively for `.md`, `.mmd`, and `.mermaid`
+files (case-insensitive), skipping hidden files and directories.
 
-```sh
-mdxgate mermaid validate docs/checks.md
-mdxgate mermaid validate --strict docs/checks.md
-mdxgate mermaid validate diagram.mmd
-cat docs/checks.md | mdxgate mermaid validate --strict
-some-generator | mdxgate mermaid validate --strict
+### Options
+
+The option names follow ESLint where the semantics overlap:
+
+| Option | Meaning |
+| --- | --- |
+| `--format <fmt>`, `-f <fmt>` | output format: `stylish` (default), `json`, `unix` |
+| `--output-file <path>`, `-o <path>` | write the report to a file instead of stdout |
+| `--quiet` | report errors only |
+| `--stdin` | read from stdin (`-` is an alias) |
+| `--stdin-filename <path>` | name the stdin input, used for display and resolving relative links |
+| `--ignore-pattern <glob>` | skip files matching the glob (repeatable); `*` and `?` match within a segment, `**` across segments |
+| `--max-warnings <N>` | exit 1 when warnings exceed N (default: no limit) |
+| `--report` | print findings but always exit 0 |
+
+Ignore patterns are matched against the path as given and relative to the
+current directory, so prefer `**/name` forms when invoking with absolute
+paths.
+
+## Output
+
+Findings are printed ESLint-style, grouped by file, and a clean run prints
+nothing:
+
+```text
+README.md
+  12:5  error    broken link: ./missing.md  md/broken-link
+  20:1  warning  missing diagram type: no diagram type declaration found  mermaid/missing-diagram-type
+
+2 problem(s) (1 error(s), 1 warning(s))
 ```
+
+`--format json` emits an ESLint-shaped array of per-file results,
+including clean files, with severity 2 for errors and 1 for warnings:
+
+```json
+[
+  {
+    "filePath": "README.md",
+    "messages": [
+      {
+        "ruleId": "md/broken-link",
+        "severity": 2,
+        "message": "broken link: ./missing.md",
+        "line": 12,
+        "column": 5
+      }
+    ],
+    "errorCount": 1,
+    "warningCount": 0
+  }
+]
+```
+
+`--format unix` emits one grep-friendly line per finding:
+`path:line:column: message [Error/rule]`.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | no problems (mermaid warnings still pass without `--strict`) |
-| 1 | problems found, or warnings found with `--strict` |
+| 0 | no errors, warnings within `--max-warnings`, or `--report` |
+| 1 | errors found, too many warnings, or an I/O error |
 | 2 | usage error |
+
+Errors always fail the run. Warnings fail only when they exceed
+`--max-warnings <N>` (default: no limit). `--report` prints findings but
+always exits 0.
 
 ## CI example
 
+GitHub Actions annotates findings when a problem matcher is registered. A
+ready-to-use matcher ships in
+[.github/problem-matchers.json](.github/problem-matchers.json):
+
 ```yaml
-- run: mdxgate md check .
-- run: mdxgate mermaid validate --strict docs/checks.md
+- run: echo "::add-matcher::.github/problem-matchers.json"
+- run: mdxgate --max-warnings 0 .
 ```
 
 ## Development

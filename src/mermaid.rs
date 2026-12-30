@@ -3,19 +3,14 @@
 //! The linter is deliberately shallow: it catches the mistakes that break
 //! rendering most often (a missing diagram type declaration, unbalanced
 //! brackets, empty blocks) without pulling in a full Mermaid parser.
-//!
-//! Diagrams come from two official sources: fenced `mermaid` code blocks
-//! inside Markdown, and standalone diagram files (`.mmd`, `.mermaid`) or
-//! raw diagram text on stdin, which are linted as a single block.
 
-use std::path::Path;
-
-/// A lint warning attached to a source line.
+/// A lint warning attached to a source position.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Warning {
     pub line: usize,
+    pub column: usize,
+    pub rule: &'static str,
     pub message: String,
-    pub fix: Option<String>,
 }
 
 /// A mermaid code block: the line its opening fence is on, plus each
@@ -60,6 +55,11 @@ const DIAGRAM_TYPES: &[&str] = &[
     "c4deployment",
 ];
 
+/// Return true when the token is a recognized diagram type declaration.
+pub fn is_diagram_type(token: &str) -> bool {
+    DIAGRAM_TYPES.contains(&token.to_lowercase().as_str())
+}
+
 /// Extract every mermaid code block from a Markdown source. Blocks inside
 /// other code fences are ignored, and an unclosed fence still yields the
 /// block collected so far.
@@ -94,33 +94,6 @@ pub fn extract_mermaid_blocks(source: &str) -> Vec<Block> {
     blocks
 }
 
-/// Whether a path is a standalone Mermaid diagram file (`.mmd` or
-/// `.mermaid`, case-insensitive) whose whole content is raw diagram text.
-pub fn is_raw_mermaid_path(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mmd") || ext.eq_ignore_ascii_case("mermaid"))
-}
-
-/// Whether the source contains any code fence opening line. Used to
-/// distinguish Markdown piped through stdin from raw diagram text.
-pub fn contains_code_fence(source: &str) -> bool {
-    source.lines().any(|line| opening_fence(line).is_some())
-}
-
-/// Lint raw diagram text (standalone `.mmd`/`.mermaid` file or raw stdin)
-/// as a single block whose lines are numbered from 1.
-pub fn lint_raw(source: &str) -> Vec<Warning> {
-    let block = Block {
-        start_line: 1,
-        lines: source
-            .lines()
-            .enumerate()
-            .map(|(index, line)| (index + 1, line.to_string()))
-            .collect(),
-    };
-    lint_block(&block)
-}
-
 /// Lint a single mermaid block.
 pub fn lint_block(block: &Block) -> Vec<Warning> {
     let mut warnings = Vec::new();
@@ -132,43 +105,53 @@ pub fn lint_block(block: &Block) -> Vec<Warning> {
     let Some((first_line, first_text)) = content.first() else {
         warnings.push(Warning {
             line: block.start_line,
+            column: 1,
+            rule: "mermaid/empty-diagram",
             message: "empty diagram: no content inside the mermaid block".to_string(),
-            fix: Some("add a diagram declaration such as `flowchart TD`".to_string()),
         });
         return warnings;
     };
-    let token = first_text
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    if !DIAGRAM_TYPES.contains(&token.as_str()) {
+    let token = first_text.split_whitespace().next().unwrap_or("");
+    if !is_diagram_type(token) {
+        let column = first_text.chars().take_while(|c| c.is_whitespace()).count() + 1;
         warnings.push(Warning {
             line: *first_line,
+            column,
+            rule: "mermaid/missing-diagram-type",
             message: "missing diagram type: no diagram type declaration found".to_string(),
-            fix: Some("start with flowchart, sequenceDiagram, etc.".to_string()),
         });
     }
-    if bracket_imbalance(block).is_some() {
+    if let Some((line, column)) = bracket_imbalance(block) {
         warnings.push(Warning {
-            line: block.start_line,
+            line,
+            column,
+            rule: "mermaid/unbalanced-brackets",
             message: "unbalanced brackets in diagram".to_string(),
-            fix: Some(
-                "close every opened bracket, or wrap labels containing brackets in double quotes"
-                    .to_string(),
-            ),
         });
     }
     warnings
 }
 
-/// Return the offending bracket when brackets are unbalanced, ignoring
-/// anything inside double quotes.
-fn bracket_imbalance(block: &Block) -> Option<char> {
-    let mut stack: Vec<char> = Vec::new();
+/// Lint raw diagram text (a `.mmd` file or stdin) as a single block.
+pub fn lint_raw(text: &str) -> Vec<Warning> {
+    let block = Block {
+        start_line: 1,
+        lines: text
+            .lines()
+            .enumerate()
+            .map(|(i, line)| (i + 1, line.to_string()))
+            .collect(),
+    };
+    lint_block(&block)
+}
+
+/// Return the position of the offending bracket when brackets are
+/// unbalanced, ignoring anything inside double quotes.
+fn bracket_imbalance(block: &Block) -> Option<(usize, usize)> {
+    let mut stack: Vec<(char, usize, usize)> = Vec::new();
     let mut in_quote = false;
-    for (_, line) in &block.lines {
-        for c in line.chars() {
+    for (line_number, line) in &block.lines {
+        for (byte_index, c) in line.char_indices() {
             if c == '"' {
                 in_quote = !in_quote;
                 continue;
@@ -176,8 +159,9 @@ fn bracket_imbalance(block: &Block) -> Option<char> {
             if in_quote {
                 continue;
             }
+            let column = line[..byte_index].chars().count() + 1;
             match c {
-                '(' | '[' | '{' => stack.push(c),
+                '(' | '[' | '{' => stack.push((c, *line_number, column)),
                 ')' | ']' | '}' => {
                     let expected = match c {
                         ')' => '(',
@@ -186,15 +170,15 @@ fn bracket_imbalance(block: &Block) -> Option<char> {
                         _ => unreachable!(),
                     };
                     match stack.pop() {
-                        Some(open) if open == expected => {}
-                        _ => return Some(c),
+                        Some((open, _, _)) if open == expected => {}
+                        _ => return Some((*line_number, column)),
                     }
                 }
                 _ => {}
             }
         }
     }
-    stack.last().copied()
+    stack.last().map(|(_, line, column)| (*line, *column))
 }
 
 /// Return the fence character, length, and info string when the line opens
@@ -273,34 +257,43 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_diagram_types_case_insensitively() {
+        assert!(is_diagram_type("flowchart"));
+        assert!(is_diagram_type("sequenceDiagram"));
+        assert!(is_diagram_type("stateDiagram-v2"));
+        assert!(!is_diagram_type("A"));
+        assert!(!is_diagram_type(""));
+    }
+
+    #[test]
     fn accepts_known_diagram_types() {
-        for (first, expected) in [
-            ("flowchart TD", true),
-            ("graph TD", true),
-            ("sequenceDiagram", true),
-            ("stateDiagram-v2", true),
-            ("sankey-beta", true),
-            ("A --> B", false),
-            ("this is not mermaid", false),
+        for (first, expect_warning) in [
+            ("flowchart TD", false),
+            ("graph TD", false),
+            ("sequenceDiagram", false),
+            ("stateDiagram-v2", false),
+            ("sankey-beta", false),
+            ("A --> B", true),
+            ("this is not mermaid", true),
         ] {
             let warnings = lint_block(&block(1, &[first, "  A --> B"]));
             assert_eq!(
                 warnings
                     .iter()
-                    .any(|w| w.message.contains("missing diagram type")),
-                !expected,
+                    .any(|w| w.rule == "mermaid/missing-diagram-type"),
+                expect_warning,
                 "first line: {first}"
             );
         }
     }
 
     #[test]
-    fn warns_on_missing_diagram_type_with_line_and_fix() {
-        let warnings = lint_block(&block(10, &["A --> B"]));
+    fn warns_on_missing_diagram_type_with_position() {
+        let warnings = lint_block(&block(10, &["  A --> B"]));
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].line, 11);
-        assert!(warnings[0].message.contains("missing diagram type"));
-        assert!(warnings[0].fix.is_some());
+        assert_eq!(warnings[0].column, 3);
+        assert_eq!(warnings[0].rule, "mermaid/missing-diagram-type");
     }
 
     #[test]
@@ -308,15 +301,29 @@ mod tests {
         let warnings = lint_block(&block(3, &[]));
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].line, 3);
-        assert!(warnings[0].message.contains("empty diagram"));
+        assert_eq!(warnings[0].rule, "mermaid/empty-diagram");
     }
 
     #[test]
-    fn warns_on_unbalanced_brackets() {
+    fn warns_on_unclosed_bracket_at_its_position() {
         let warnings = lint_block(&block(1, &["flowchart TD", "  A[unclosed"]));
-        assert!(warnings
+        let warning = warnings
             .iter()
-            .any(|w| w.message.contains("unbalanced brackets")));
+            .find(|w| w.rule == "mermaid/unbalanced-brackets")
+            .unwrap();
+        assert_eq!(warning.line, 3);
+        assert_eq!(warning.column, 4);
+    }
+
+    #[test]
+    fn warns_on_mismatched_closer_at_its_position() {
+        let warnings = lint_block(&block(1, &["flowchart TD", "  A]"]));
+        let warning = warnings
+            .iter()
+            .find(|w| w.rule == "mermaid/unbalanced-brackets")
+            .unwrap();
+        assert_eq!(warning.line, 3);
+        assert_eq!(warning.column, 4);
     }
 
     #[test]
@@ -335,44 +342,12 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_raw_mermaid_extensions() {
-        assert!(is_raw_mermaid_path(Path::new("diagram.mmd")));
-        assert!(is_raw_mermaid_path(Path::new("diagram.mermaid")));
-        assert!(is_raw_mermaid_path(Path::new("diagram.MMD")));
-        assert!(is_raw_mermaid_path(Path::new("docs/diagram.mmd")));
-        assert!(!is_raw_mermaid_path(Path::new("doc.md")));
-        assert!(!is_raw_mermaid_path(Path::new("diagram")));
-        assert!(!is_raw_mermaid_path(Path::new("diagram.mmd.txt")));
-    }
-
-    #[test]
-    fn detects_code_fences() {
-        assert!(contains_code_fence("# Doc\n\n```mermaid\ngraph TD\n```\n"));
-        assert!(contains_code_fence("~~~\ncontent\n~~~\n"));
-        assert!(!contains_code_fence("flowchart TD\n  A --> B\n"));
-        assert!(!contains_code_fence(""));
-    }
-
-    #[test]
-    fn lints_raw_diagram_text() {
+    fn lint_raw_treats_whole_text_as_one_block() {
         let warnings = lint_raw("flowchart TD\n  A --> B\n");
         assert!(warnings.is_empty());
-
         let warnings = lint_raw("A --> B\n");
         assert_eq!(warnings.len(), 1);
         assert_eq!(warnings[0].line, 1);
-        assert!(warnings[0].message.contains("missing diagram type"));
-
-        let warnings = lint_raw("flowchart TD\n  A[unclosed\n");
-        assert!(warnings
-            .iter()
-            .any(|w| w.message.contains("unbalanced brackets")));
-    }
-
-    #[test]
-    fn lints_empty_raw_diagram_text() {
-        let warnings = lint_raw("");
-        assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].message.contains("empty diagram"));
+        assert_eq!(warnings[0].rule, "mermaid/missing-diagram-type");
     }
 }

@@ -29,14 +29,10 @@ jobs:
       - name: Build
         run: cargo build --locked
 
-      - name: Dogfood md check
-        run: ./target/debug/mdxgate md check $(find . -name '*.md' -not -path './target/*' -not -path './.git/*')
-
-      - name: Dogfood mermaid validate
+      - name: Dogfood
         run: |
-          find . -name '*.md' -not -path './target/*' -not -path './.git/*' | while read -r f; do
-            ./target/debug/mdxgate mermaid validate --strict "$f" || exit 1
-          done
+          echo "::add-matcher::.github/problem-matchers.json"
+          ./target/debug/mdxgate --max-warnings 0 README.md docs
 
       - name: Release build
         run: cargo build --locked --release
