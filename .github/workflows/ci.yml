@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Dogfood md check
+        run: ./target/debug/mdxgate md check $(find . -name '*.md' -not -path './target/*' -not -path './.git/*')
+
+      - name: Dogfood mermaid validate
+        run: |
+          find . -name '*.md' -not -path './target/*' -not -path './.git/*' | while read -r f; do
+            ./target/debug/mdxgate mermaid validate --strict "$f" || exit 1
+          done
+
+      - name: Release build
+        run: cargo build --locked --release
