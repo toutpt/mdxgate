@@ -22,7 +22,8 @@ fn help_and_version_succeed() {
     let version = mdxgate().arg("--version").output().unwrap();
     assert_eq!(version.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&version.stdout);
-    assert!(stdout.contains("mdxgate 0.1.0"), "stdout: {stdout}");
+    let expected = format!("mdxgate {}", env!("CARGO_PKG_VERSION"));
+    assert!(stdout.contains(&expected), "stdout: {stdout}");
 }
 
 #[test]
