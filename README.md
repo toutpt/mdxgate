@@ -138,8 +138,9 @@ ready-to-use matcher ships in
 ## Development
 
 ```sh
-make check    # fmt, clippy, tests, and dogfooding
-make ci       # everything CI runs, including the release build
+make check     # fmt, clippy, tests, and dogfooding
+make coverage  # per-file coverage report, fails below 80% overall
+make ci        # everything CI runs, including the release build
 ```
 
 ## License
