@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title">
+  <title id="title">mdxgate</title>
+  <rect x="2" y="2" width="124" height="124" rx="28" fill="#10243c" stroke="#38cfb2" stroke-width="4"/>
+  <path d="M25 96V32H35L64 63L93 32H103V57" fill="none" stroke="#f4f9ff" stroke-width="13" stroke-linejoin="round"/>
+  <path d="M54 88L71 105L106 70" fill="none" stroke="#38cfb2" stroke-width="13" stroke-linejoin="round"/>
+</svg>

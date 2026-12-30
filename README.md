@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" alt="" width="96" height="96">
+
 # mdxgate
 
 Deterministic Markdown and Mermaid checks for CI and coding agents.
