@@ -4,11 +4,12 @@
 
 `mdxgate [OPTIONS] [PATH]...` checks each path:
 
-- A directory is searched recursively for `.md` and `.mmd` files. Hidden
-  files and directories (names starting with a dot) are skipped. Results
-  are sorted so output is deterministic.
+- A directory is searched recursively for `.md`, `.mmd`, and `.mermaid`
+  files (case-insensitive). Hidden files and directories (names starting
+  with a dot) are skipped. Results are sorted so output is deterministic.
 - A `.md` file gets link, box-art, and mermaid block checks.
-- A `.mmd` file is linted as a raw mermaid diagram.
+- A `.mmd` or `.mermaid` file (case-insensitive) is linted as a raw
+  mermaid diagram.
 - `--stdin` (alias `-`) reads stdin and sniffs the content: input with a
   mermaid code fence is treated as Markdown, input starting with a known
   diagram declaration or containing an arrow is treated as a raw diagram,

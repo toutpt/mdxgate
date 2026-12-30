@@ -22,7 +22,7 @@ flowchart LR
 | Input | Checks |
 | --- | --- |
 | `.md` file | broken relative links, box-art diagrams, mermaid block lint |
-| `.mmd` file | raw mermaid lint |
+| `.mmd` / `.mermaid` file | raw mermaid lint (extensions case-insensitive) |
 | stdin (`-`) | content sniffed: Markdown or raw diagram |
 
 Rules and severities:
@@ -52,8 +52,8 @@ mdxgate README.md docs  # check specific files and directories
 mdxgate --stdin         # read from stdin, content is sniffed
 ```
 
-Directories are searched recursively for `.md` and `.mmd` files, skipping
-hidden files and directories.
+Directories are searched recursively for `.md`, `.mmd`, and `.mermaid`
+files (case-insensitive), skipping hidden files and directories.
 
 ### Options
 
@@ -138,8 +138,9 @@ ready-to-use matcher ships in
 ## Development
 
 ```sh
-make check    # fmt, clippy, tests, and dogfooding
-make ci       # everything CI runs, including the release build
+make check     # fmt, clippy, tests, and dogfooding
+make coverage  # per-file coverage report, fails below 80% overall
+make ci        # everything CI runs, including the release build
 ```
 
 ## License

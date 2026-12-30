@@ -1,8 +1,3 @@
-//! Minimal glob matching for `--ignore-pattern`: `*` and `?` match within
-//! a path segment, `**` matches across segments.
-
-/// Return true when the path matches the glob pattern. Leading `./` is
-/// stripped from both before matching.
 pub fn is_match(pattern: &str, path: &str) -> bool {
     let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
     let path = path.strip_prefix("./").unwrap_or(path);
