@@ -1,4 +1,4 @@
-<img src="docs/logo.svg" alt="" width="96" height="96">
+<img src="docs/logo.svg" alt="" width="144" height="96">
 
 # mdxgate
 
