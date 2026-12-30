@@ -42,12 +42,17 @@ mdxgate md check README.md
 mdxgate md check .
 ```
 
-Validate the mermaid blocks of a file, or pipe raw diagram text:
+Validate the mermaid blocks of a Markdown file, a standalone diagram
+file (`.mmd` or `.mermaid`, linted as raw diagram text), or stdin.
+Stdin is treated as Markdown when it contains code fences, and as raw
+diagram text otherwise:
 
 ```sh
 mdxgate mermaid validate docs/checks.md
 mdxgate mermaid validate --strict docs/checks.md
-some-generator | mdxgate mermaid validate
+mdxgate mermaid validate diagram.mmd
+cat docs/checks.md | mdxgate mermaid validate --strict
+some-generator | mdxgate mermaid validate --strict
 ```
 
 ## Exit codes

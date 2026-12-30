@@ -3,6 +3,12 @@
 //! The linter is deliberately shallow: it catches the mistakes that break
 //! rendering most often (a missing diagram type declaration, unbalanced
 //! brackets, empty blocks) without pulling in a full Mermaid parser.
+//!
+//! Diagrams come from two official sources: fenced `mermaid` code blocks
+//! inside Markdown, and standalone diagram files (`.mmd`, `.mermaid`) or
+//! raw diagram text on stdin, which are linted as a single block.
+
+use std::path::Path;
 
 /// A lint warning attached to a source line.
 #[derive(Debug, PartialEq, Eq)]
@@ -86,6 +92,33 @@ pub fn extract_mermaid_blocks(source: &str) -> Vec<Block> {
         blocks.push(block);
     }
     blocks
+}
+
+/// Whether a path is a standalone Mermaid diagram file (`.mmd` or
+/// `.mermaid`, case-insensitive) whose whole content is raw diagram text.
+pub fn is_raw_mermaid_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mmd") || ext.eq_ignore_ascii_case("mermaid"))
+}
+
+/// Whether the source contains any code fence opening line. Used to
+/// distinguish Markdown piped through stdin from raw diagram text.
+pub fn contains_code_fence(source: &str) -> bool {
+    source.lines().any(|line| opening_fence(line).is_some())
+}
+
+/// Lint raw diagram text (standalone `.mmd`/`.mermaid` file or raw stdin)
+/// as a single block whose lines are numbered from 1.
+pub fn lint_raw(source: &str) -> Vec<Warning> {
+    let block = Block {
+        start_line: 1,
+        lines: source
+            .lines()
+            .enumerate()
+            .map(|(index, line)| (index + 1, line.to_string()))
+            .collect(),
+    };
+    lint_block(&block)
 }
 
 /// Lint a single mermaid block.
@@ -299,5 +332,47 @@ mod tests {
     fn accepts_balanced_braces() {
         let warnings = lint_block(&block(1, &["flowchart TD", "  A{x} --> B[y] --> C(z)"]));
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn recognizes_raw_mermaid_extensions() {
+        assert!(is_raw_mermaid_path(Path::new("diagram.mmd")));
+        assert!(is_raw_mermaid_path(Path::new("diagram.mermaid")));
+        assert!(is_raw_mermaid_path(Path::new("diagram.MMD")));
+        assert!(is_raw_mermaid_path(Path::new("docs/diagram.mmd")));
+        assert!(!is_raw_mermaid_path(Path::new("doc.md")));
+        assert!(!is_raw_mermaid_path(Path::new("diagram")));
+        assert!(!is_raw_mermaid_path(Path::new("diagram.mmd.txt")));
+    }
+
+    #[test]
+    fn detects_code_fences() {
+        assert!(contains_code_fence("# Doc\n\n```mermaid\ngraph TD\n```\n"));
+        assert!(contains_code_fence("~~~\ncontent\n~~~\n"));
+        assert!(!contains_code_fence("flowchart TD\n  A --> B\n"));
+        assert!(!contains_code_fence(""));
+    }
+
+    #[test]
+    fn lints_raw_diagram_text() {
+        let warnings = lint_raw("flowchart TD\n  A --> B\n");
+        assert!(warnings.is_empty());
+
+        let warnings = lint_raw("A --> B\n");
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].line, 1);
+        assert!(warnings[0].message.contains("missing diagram type"));
+
+        let warnings = lint_raw("flowchart TD\n  A[unclosed\n");
+        assert!(warnings
+            .iter()
+            .any(|w| w.message.contains("unbalanced brackets")));
+    }
+
+    #[test]
+    fn lints_empty_raw_diagram_text() {
+        let warnings = lint_raw("");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].message.contains("empty diagram"));
     }
 }

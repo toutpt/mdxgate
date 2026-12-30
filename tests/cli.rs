@@ -256,6 +256,117 @@ fn mermaid_validate_ignores_non_mermaid_blocks() {
 }
 
 #[test]
+fn mermaid_validate_accepts_mmd_file() {
+    let dir = TempDir::new();
+    let diagram = dir.write("diagram.mmd", "flowchart TD\n  A --> B\n");
+    let output = mdxgate()
+        .args(["mermaid", "validate"])
+        .arg(&diagram)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("No issues found"), "stdout: {stdout}");
+}
+
+#[test]
+fn mermaid_validate_accepts_mermaid_extension() {
+    let dir = TempDir::new();
+    let diagram = dir.write("diagram.mermaid", "sequenceDiagram\n  A->>B: hi\n");
+    let output = mdxgate()
+        .args(["mermaid", "validate", "--strict"])
+        .arg(&diagram)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn mermaid_validate_warns_on_mmd_file_missing_diagram_type() {
+    let dir = TempDir::new();
+    let diagram = dir.write("diagram.mmd", "A --> B\n");
+    let output = mdxgate()
+        .args(["mermaid", "validate"])
+        .arg(&diagram)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("WARNING line 1: missing diagram type"),
+        "stdout: {stdout}"
+    );
+
+    let strict = mdxgate()
+        .args(["mermaid", "validate", "--strict"])
+        .arg(&diagram)
+        .output()
+        .unwrap();
+    assert_eq!(strict.status.code(), Some(1));
+}
+
+#[test]
+fn mermaid_validate_lints_raw_stdin() {
+    let mut child = mdxgate()
+        .args(["mermaid", "validate", "--strict"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"flowchart TD\n  A --> B\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("No issues found"), "stdout: {stdout}");
+}
+
+#[test]
+fn mermaid_validate_warns_on_raw_stdin_missing_diagram_type() {
+    let mut child = mdxgate()
+        .args(["mermaid", "validate", "--strict"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"A --> B\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("WARNING line 1: missing diagram type"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn mermaid_validate_stdin_with_other_fences_reports_no_mermaid_blocks() {
+    let mut child = mdxgate()
+        .args(["mermaid", "validate"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"```rust\nfn f() {}\n```\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("No mermaid blocks found"),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
 fn unknown_command_exits_with_usage_error() {
     let output = mdxgate().arg("nope").output().unwrap();
     assert_eq!(output.status.code(), Some(2));

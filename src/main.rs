@@ -11,7 +11,7 @@ Usage: mdxgate <COMMAND>
 
 Commands:
   md        Check Markdown files for broken relative links and box-art diagrams
-  mermaid   Validate Mermaid diagrams in a Markdown file or stdin
+  mermaid   Validate Mermaid diagrams in Markdown, .mmd/.mermaid files, or stdin
   help      Print this message or the help of the given subcommand(s)
 
 Options:
@@ -33,12 +33,16 @@ Options:
 ";
 
 const MERMAID_USAGE: &str = "\
-Validate Mermaid diagrams in a Markdown file, or raw diagram text from stdin
+Validate Mermaid diagrams in a Markdown file, a standalone diagram file,
+or stdin
 
 Usage: mdxgate mermaid validate [OPTIONS] [FILE]
 
 Arguments:
-  [FILE]  Markdown file containing mermaid code blocks. Reads stdin when omitted
+  [FILE]  Markdown file containing mermaid code blocks, or a standalone
+          diagram file (.mmd, .mermaid) linted as raw diagram text.
+          Reads stdin when omitted: fenced mermaid blocks are linted when
+          present, otherwise the input is treated as raw diagram text
 
 Options:
       --strict   Exit 1 when any warning is reported
@@ -198,15 +202,29 @@ fn mermaid_validate(args: &[String]) -> ExitCode {
             ("stdin".to_string(), text)
         }
     };
-    let blocks = mermaid::extract_mermaid_blocks(&text);
+    let raw_file = file
+        .as_ref()
+        .is_some_and(|path| mermaid::is_raw_mermaid_path(path));
+    let blocks = if raw_file {
+        Vec::new()
+    } else {
+        mermaid::extract_mermaid_blocks(&text)
+    };
+    // Stdin without any code fence is raw diagram text, not Markdown.
+    let raw =
+        raw_file || (file.is_none() && blocks.is_empty() && !mermaid::contains_code_fence(&text));
     let mut warnings: Vec<mermaid::Warning> = Vec::new();
-    for block in &blocks {
-        warnings.extend(mermaid::lint_block(block));
+    if raw {
+        warnings.extend(mermaid::lint_raw(&text));
+    } else {
+        for block in &blocks {
+            warnings.extend(mermaid::lint_block(block));
+        }
     }
     println!("Validating Mermaid syntax in: {source_name}");
     println!("==========================================");
     println!();
-    if blocks.is_empty() {
+    if !raw && blocks.is_empty() {
         println!("No mermaid blocks found");
         println!();
     }

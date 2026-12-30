@@ -60,9 +60,19 @@ output is deterministic.
 
 Usage: `mdxgate mermaid validate [OPTIONS] [FILE]`
 
-Reads a Markdown file, or stdin when no file is given, and lints every
-mermaid code block. Warnings are advisory and exit 0; pass `--strict` to
-exit 1 on any warning.
+Lints Mermaid diagrams from the two official ways of writing them:
+
+- **Markdown**: every fenced `mermaid` code block in the file is linted.
+  When no file is given, stdin is read; input containing code fences is
+  treated as Markdown, so fenced mermaid blocks are linted and other
+  content is ignored.
+- **Standalone diagram files**: a file with the `.mmd` or `.mermaid`
+  extension (case-insensitive) is linted as raw diagram text, as are
+  stdin inputs without any code fence. The whole input is treated as a
+  single diagram, with lines numbered from 1.
+
+Warnings are advisory and exit 0; pass `--strict` to exit 1 on any
+warning.
 
 ### Missing diagram type
 
