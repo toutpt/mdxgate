@@ -13,3 +13,10 @@ Rules for everyone (humans and agents) working in this repository:
   80% on every modified file. Measure with `make coverage` (per-file table,
   fails below 80% overall) and add tests for any modified file that falls
   below the threshold.
+- **Conventional Commits for every commit.** Commit messages must follow
+  https://www.conventionalcommits.org: `type(scope): summary` in imperative
+  mood, with `type` one of `feat`, `fix`, `docs`, `refactor`, `test`, `chore`,
+  `ci`. Mark breaking changes with `!` (e.g. `feat!: ...`) or a
+  `BREAKING CHANGE:` footer. Commit messages drive version bumps and the
+  changelog: `feat` means a user-visible feature, `fix` a user-visible bug
+  fix, anything else must not bump the version.

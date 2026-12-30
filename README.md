@@ -145,6 +145,23 @@ make coverage  # per-file coverage report, fails below 80% overall
 make ci        # everything CI runs, including the release build
 ```
 
+## Release
+
+Releases are cut on demand from the
+[release workflow](.github/workflows/release.yml) (Actions tab, `release`,
+"Run workflow"):
+
+1. Run the workflow: release-please opens a release PR that bumps
+   `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md` according to the
+   Conventional Commits on `main` (see [AGENTS.md](AGENTS.md)).
+2. Review and merge the release PR.
+3. Run the workflow again: it tags the release, builds binaries for Linux
+   (x86_64, aarch64), macOS (x86_64, arm64), and Windows (x86_64), attaches
+   them to the GitHub release, and publishes the crate to crates.io.
+
+Publishing to crates.io requires a `CARGO_REGISTRY_TOKEN` secret on the
+repository.
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE).
