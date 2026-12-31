@@ -61,9 +61,11 @@ files (case-insensitive), skipping hidden files and directories and paths
 matched by `.gitignore` files. This means dependency and build directories
 (`node_modules/`, `target/`, `vendor/`, `dist/`, etc.) are automatically
 skipped when they appear in your project's `.gitignore`, regardless of
-ecosystem. Nested `.gitignore` files apply at their level, and `!` negation
-re-includes files. Explicitly passed files are always checked, even inside
-gitignored directories.
+ecosystem. When scanning a subdirectory inside a git repository, ancestor
+`.gitignore` files (from the repo root down) are also loaded. Nested
+`.gitignore` files apply at their level, and `!` negation re-includes
+files. Explicitly passed files are always checked, even inside gitignored
+directories.
 
 ### Options
 

@@ -192,3 +192,47 @@ fn no_gitignore_scans_everything() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("node_modules"), "stdout: {stdout}");
 }
+
+#[test]
+fn gitignore_ancestor_rules_apply_when_scanning_subdirectory() {
+    let dir = TempDir::new();
+    dir.write(".git", "");
+    dir.write(".gitignore", "node_modules/\n");
+    dir.write("docs/readme.md", "[bad](./nope.md)\n");
+    dir.write("docs/node_modules/pkg/README.md", "[bad](./nope.md)\n");
+    let output = mdxgate()
+        .arg("docs")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("readme.md"), "stdout: {stdout}");
+    assert!(!stdout.contains("node_modules"), "stdout: {stdout}");
+}
+
+#[test]
+fn gitignore_dir_negation_does_not_reinclude_descendants() {
+    let dir = TempDir::new();
+    dir.write(".gitignore", "*.gen.md\n!docs\n");
+    dir.write("docs/generated.gen.md", "[bad](./nope.md)\n");
+    dir.write("other.gen.md", "[bad](./nope.md)\n");
+    dir.write("readme.md", "# clean\n");
+    let output = mdxgate().arg(".").current_dir(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty(), "stdout was not empty");
+}
+
+#[test]
+fn gitignore_trailing_double_star_allows_file_negation() {
+    let dir = TempDir::new();
+    dir.write(".gitignore", "docs/**\n!docs/keep.md\n");
+    dir.write("docs/keep.md", "[bad](./nope.md)\n");
+    dir.write("docs/drop.md", "[bad](./nope.md)\n");
+    dir.write("readme.md", "# clean\n");
+    let output = mdxgate().arg(".").current_dir(dir.path()).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("keep.md"), "stdout: {stdout}");
+    assert!(!stdout.contains("drop.md"), "stdout: {stdout}");
+}
