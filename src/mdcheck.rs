@@ -1,7 +1,5 @@
 mod links;
 
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use links::{broken_relative_target, extract_link_targets};
@@ -13,38 +11,6 @@ pub struct Problem {
     pub column: usize,
     pub rule: &'static str,
     pub message: String,
-}
-
-pub fn collect_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    collect_from_dir(dir, &mut files)?;
-    files.sort();
-    files.dedup();
-    Ok(files)
-}
-
-fn collect_from_dir(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
-            collect_from_dir(&path, files)?;
-        } else if is_checkable_file(&path) {
-            files.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn is_checkable_file(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("md")
-            || ext.eq_ignore_ascii_case("mmd")
-            || ext.eq_ignore_ascii_case("mermaid")
-    })
 }
 
 pub fn check_source(path: &Path, text: &str) -> Vec<Problem> {
@@ -178,42 +144,5 @@ mod tests {
         assert!(is_closing_fence("````", b'`', 3));
         assert!(!is_closing_fence("``` rust", b'`', 3));
         assert!(!is_closing_fence("~~~", b'`', 3));
-    }
-
-    #[test]
-    fn checkable_extensions_are_case_insensitive() {
-        for name in [
-            "a.md",
-            "a.MD",
-            "a.mmd",
-            "a.MMD",
-            "a.mermaid",
-            "a.Mermaid",
-            "a.MERMAID",
-        ] {
-            assert!(is_checkable_file(Path::new(name)), "file: {name}");
-        }
-        for name in ["a.txt", "a", "a.md.bak", "a.mmdx"] {
-            assert!(!is_checkable_file(Path::new(name)), "file: {name}");
-        }
-    }
-
-    #[test]
-    fn collect_files_discovers_extensions_case_insensitively() {
-        let dir = std::env::temp_dir().join(format!("mdxgate-unit-collect-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("sub")).unwrap();
-        for name in ["a.MD", "b.mmd", "c.Mermaid", "sub/d.md", "sub/e.MMD"] {
-            fs::write(dir.join(name), "# x").unwrap();
-        }
-        fs::write(dir.join("f.txt"), "x").unwrap();
-        fs::write(dir.join(".hidden.md"), "x").unwrap();
-        let files = collect_files(&dir).unwrap();
-        let names: Vec<String> = files
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
-            .collect();
-        assert_eq!(names, vec!["a.MD", "b.mmd", "c.Mermaid", "d.md", "e.MMD"]);
-        let _ = fs::remove_dir_all(&dir);
     }
 }

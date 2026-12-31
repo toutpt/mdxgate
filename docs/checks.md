@@ -6,7 +6,16 @@
 
 - A directory is searched recursively for `.md`, `.mmd`, and `.mermaid`
   files (case-insensitive). Hidden files and directories (names starting
-  with a dot) are skipped. Results are sorted so output is deterministic.
+  with a dot) are skipped, as are paths matched by `.gitignore` files.
+  Gitignore patterns are loaded at each directory level during traversal,
+  so nested `.gitignore` files apply at their level and deeper patterns
+  override shallower ones. Supported syntax: `name` (matches at any
+  depth), `name/` (directories only), `/name` (anchored to the `.gitignore`
+  location), `*.ext` (glob within a segment), `**/name` (across segments),
+  and `!name` (negation, last match wins). Consistent with git, a file
+  cannot be re-included if its parent directory is excluded. Explicitly
+  passed file paths are always checked, even inside gitignored directories.
+  Results are sorted so output is deterministic.
 - A `.md` file gets link, box-art, and mermaid block checks.
 - A `.mmd` or `.mermaid` file (case-insensitive) is linted as a raw
   mermaid diagram.

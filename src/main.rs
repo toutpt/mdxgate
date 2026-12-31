@@ -1,4 +1,6 @@
 mod checks;
+mod collect;
+mod gitignore;
 mod glob;
 mod mdcheck;
 mod mermaid;
@@ -18,7 +20,8 @@ Usage: mdxgate [OPTIONS] [PATH]...
 Arguments:
   [PATH]...  Files or directories to check. Defaults to the current directory.
              Directories are searched recursively for .md, .mmd, and .mermaid
-             files (case-insensitive), skipping hidden files and directories.
+             files (case-insensitive), skipping hidden files and directories
+             and paths matched by .gitignore files.
              Markdown files get link, box-art, and mermaid block checks;
              .mmd/.mermaid files get raw mermaid checks.
 
@@ -194,7 +197,7 @@ fn run(options: &Options) -> ExitCode {
     for path in &paths {
         let path = Path::new(path);
         if path.is_dir() {
-            match mdcheck::collect_files(path) {
+            match collect::collect_files(path) {
                 Ok(files) => {
                     for file in files {
                         if checks::is_ignored(&file, &options.ignore_patterns) {
