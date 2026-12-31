@@ -6,7 +6,23 @@
 
 - A directory is searched recursively for `.md`, `.mmd`, and `.mermaid`
   files (case-insensitive). Hidden files and directories (names starting
-  with a dot) are skipped. Results are sorted so output is deterministic.
+  with a dot) are skipped, as are paths matched by `.gitignore` files.
+  When the starting directory is inside a git repository (a `.git` entry
+  is found walking upward), `.gitignore` files are loaded from the
+  repository root down through the starting directory, so ancestor rules
+  apply even when scanning a subdirectory. During traversal, each
+  directory's own `.gitignore` is loaded at its level, and deeper patterns
+  override shallower ones. Supported syntax: `name` (matches the basename
+  at any depth), `name/` (directories only), `/name` (anchored to the
+  `.gitignore` location), `*.ext` (glob within a segment), `**/name`
+  (across segments), `name/**` (all descendants, but not the directory
+  itself), and `!name` (negation, last match wins). Unanchored patterns
+  without a slash match only the entry's basename, so negating a directory
+  name does not re-include its contents. Consistent with git, a file
+  cannot be re-included if its parent directory is excluded. Symlinked
+  `.gitignore` files are not followed. Explicitly passed file paths are
+  always checked, even inside gitignored directories. Results are sorted
+  so output is deterministic.
 - A `.md` file gets link, box-art, and mermaid block checks.
 - A `.mmd` or `.mermaid` file (case-insensitive) is linted as a raw
   mermaid diagram.
