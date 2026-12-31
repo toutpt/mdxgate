@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/toutpt/mdxgate/compare/v0.2.1...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* **gitignore:** skip ignored paths and apply ancestor rules ([#12](https://github.com/toutpt/mdxgate/issues/12)) ([f36c70e](https://github.com/toutpt/mdxgate/commit/f36c70eb36c2ddb20088649a026097844ad13a2b))
+
 ## [0.2.1](https://github.com/toutpt/mdxgate/compare/v0.2.0...v0.2.1) (2026-12-30)
 
 
